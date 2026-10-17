@@ -1,0 +1,37 @@
+[project]
+name = "stats-utils"
+version = "0.1.0"
+description = "计量经济学工具包：OLS 快速封装、绘图与 LaTeX 制表"
+readme = "README.md"
+authors = [
+    { name = "Haruka-Hua", email = "gtyl2006@163.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.4",
+    "pandas>=3.0.6",
+    "statsmodels>=0.15.0",
+]
+
+[project.optional-dependencies]
+authoring = [
+    "openpyxl>=3.1",
+]
+
+[project.scripts]
+stats-utils = "stats_utils.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.19,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "openpyxl>=3.1",
+    "pytest>=9.1.1",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
