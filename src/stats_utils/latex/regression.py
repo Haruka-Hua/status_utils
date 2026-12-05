@@ -299,6 +299,29 @@ def _extra_row_cells(
     )
 
 
+def _normalize_below(
+    below: Literal["se", "t", "none"] | Sequence[Literal["se", "t"]],
+) -> tuple[str, ...]:
+    """把 below 参数整理为第二行数据源元组；``"none"`` 返回空元组。"""
+    if isinstance(below, str):
+        if below == "none":
+            return ()
+        if below in {"se", "t"}:
+            return (below,)
+        raise ValueError(f"不支持的 below 取值: {below!r}")
+    if isinstance(below, Sequence) and not isinstance(below, (bytes, bytearray)):
+        if not below:
+            raise ValueError('below 序列不能为空；如需省略第二行请传 "none"')
+        sources: list[str] = []
+        for item in below:
+            if not isinstance(item, str) or item not in {"se", "t"}:
+                raise ValueError(f"不支持的 below 取值: {item!r}")
+            if item not in sources:
+                sources.append(item)
+        return tuple(sources)
+    raise TypeError('below 必须是 "se"、"t"、"none" 或由它们组成的序列')
+
+
 def regression_table(
     models: Sequence[ModelSpec | Mapping[str, Any] | Any],
     *,
@@ -310,10 +333,11 @@ def regression_table(
     note: str | Sequence[str] | None = None,
     coef_digits: int = 4,
     se_digits: int | None = None,
+    t_digits: int | None = None,
     stat_digits: int = 3,
     stats: Sequence[str | StatSpec] = ("nobs", "r2"),
     star_levels: Sequence[tuple[float, str]] = STAR_LEVELS,
-    below: Literal["se", "t", "none"] = "se",
+    below: Literal["se", "t", "none"] | Sequence[Literal["se", "t"]] = "se",
     include_intercept: bool = True,
     var_order: Sequence[str] | None = None,
     drop_vars: Sequence[str] = (),
@@ -350,7 +374,9 @@ def regression_table(
     coef_digits : int, default 4
         系数与标准误的小数位数。
     se_digits : int | None, default None
-        第二行的小数位数；None 时跟随 ``coef_digits``。
+        标准误行的小数位数；None 时跟随 ``coef_digits``。
+    t_digits : int | None, default None
+        t 值行的小数位数；None 时跟随 ``se_digits``（解析后）。
     stat_digits : int, default 3
         表尾统计量的小数位数。
     stats : Sequence[str | StatSpec], default ("nobs", "r2")
@@ -358,8 +384,11 @@ def regression_table(
         ``bic``、``llf``，也可传自定义 :class:`StatSpec`。
     star_levels : Sequence[tuple[float, str]], default STAR_LEVELS
         显著性星号档位。
-    below : {"se", "t", "none"}, default "se"
-        系数行下方显示标准误、t 值，或省略。
+    below : {"se", "t", "none"} 或其序列, default "se"
+        系数行下方第二行的数据源：``"se"`` 标准误、``"t"`` t 值、
+        ``"none"`` 省略。也可传序列同时报告两者，例如
+        ``below=("se", "t")``，此时每个系数输出两行，标准误用 ``()``、
+        t 值用 ``[]`` 包裹以便区分；单一数据源时统一为 ``()``。
     include_intercept : bool, default True
         是否保留常数项。
     var_order : Sequence[str] | None, default None
@@ -388,7 +417,7 @@ def regression_table(
     返回
     ----
     LatexTable
-        已构建好表头、系数行、标准误行、统计量和表注的表格对象。
+        已构建好表头、系数行、第二行（标准误/t 值）、统计量和表注的表格对象。
         可通过 ``.to_latex()``、``.to_tabular()`` 或 ``.write()`` 使用。
 
     副作用
@@ -398,8 +427,7 @@ def regression_table(
     """
     if not models:
         raise ValueError("models 不能为空")
-    if below not in {"se", "t", "none"}:
-        raise ValueError(f"不支持的 below 取值: {below!r}")
+    below_sources = _normalize_below(below)
     if not isinstance(first_col_title, str):
         raise TypeError("first_col_title 必须是 str")
     if var_names is not None and not isinstance(var_names, Mapping):
@@ -487,15 +515,25 @@ def regression_table(
         for names in param_names
     ]
     second_digits = coef_digits if se_digits is None else se_digits
+    t_row_digits = second_digits if t_digits is None else t_digits
+    source_attrs = {"se": "bse", "t": "tvalues"}
+    source_digits = {"se": second_digits, "t": t_row_digits}
+    # 多个第二行数据源时用括号区分：标准误 ()、t 值 []；单一数据源维持 ()。
+    wrap_pairs = (
+        {"se": ("(", ")"), "t": ("[", "]")}
+        if len(below_sources) > 1
+        else {"se": ("(", ")"), "t": ("(", ")")}
+    )
 
     for variable_index, variable in enumerate(ordered_names):
         coef_cells: list[str] = []
-        second_cells: list[str] = []
+        below_cells: list[list[str]] = [[] for _ in below_sources]
         for model_index, spec in enumerate(model_specs):
             position = positions[model_index].get(variable)
             if position is None:
                 coef_cells.append("")
-                second_cells.append("")
+                for cells in below_cells:
+                    cells.append("")
                 continue
 
             result = spec.result
@@ -507,19 +545,18 @@ def regression_table(
                 coefficient_text += rf"$^{{{stars}}}$"
             coef_cells.append(coefficient_text)
 
-            if below == "none":
-                continue
-            source_name = "bse" if below == "se" else "tvalues"
-            second_value = _value_at(
-                _get_container(result, source_name),
-                variable,
-                position,
-            )
-            if second_value is None:
-                second_cells.append("--")
-            else:
-                second_cells.append(
-                    f"({format_number(second_value, second_digits)})"
+            for source_index, source in enumerate(below_sources):
+                second_value = _value_at(
+                    _get_container(result, source_attrs[source]),
+                    variable,
+                    position,
+                )
+                if second_value is None:
+                    below_cells[source_index].append("--")
+                    continue
+                left, right = wrap_pairs[source]
+                below_cells[source_index].append(
+                    f"{left}{format_number(second_value, source_digits[source])}{right}"
                 )
 
         display_name = resolved_var_names.get(variable)
@@ -529,8 +566,8 @@ def regression_table(
             )
 
         table.add_row(display_name, *coef_cells)
-        if below != "none":
-            table.add_row("", *second_cells)
+        for cells in below_cells:
+            table.add_row("", *cells)
         if variable_index < len(ordered_names) - 1:
             table.add_rule("addlinespace")
 

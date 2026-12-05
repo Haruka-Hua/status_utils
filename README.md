@@ -83,7 +83,7 @@ regression_table(
 - `models`：支持 `ModelSpec`、`{"label": "(1)", "res": result}` 字典，或直接传结果对象（标签自动为 `(1)`、`(2)`）。
 - `stats`：内置 `nobs`、`r2`、`ar2`、`f`、`aic`、`bic`、`llf`，也支持自定义 `StatSpec`。
 - `extra_rows`：固定效应、样本区间等自定义行；标量值会自动复制到所有模型列。
-- `below`：`"se"`（标准误）、`"t"`（t 值）或 `"none"`。
+- `below`：`"se"`（标准误）、`"t"`（t 值）或 `"none"`；也可传序列同时报告两者，如 `below=("se", "t")`——每个系数下输出两行，标准误用 `()`、t 值用 `[]` 包裹。
 - `depvar_title`：多模型时生成跨列被解释变量标题。
 - `float_opts`：`"htbp"` 或 `"[htbp]"` 均可。
 - `notes_style="threeparttable"`：长注释场景，需要 LaTeX 端加载 `threeparttable`。
