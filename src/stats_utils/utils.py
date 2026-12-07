@@ -9,7 +9,9 @@ from typing import Any
 
 import matplotlib.pyplot as plt
 import pandas as pd
+import numpy as np
 import statsmodels.api as sm
+import statsmodels.stats.stattools as st
 
 from stats_utils.latex import (
     LATEX_SIGNIFICANCE_STARS,
@@ -192,3 +194,49 @@ def residual_plot(data: pd.DataFrame, x_n: str, reg_res: Any) -> None:
     plt.xlabel(x_n)
     plt.ylabel("residual")
     plt.axhline()
+
+def ar_plot(residual: Any) -> None:
+    """绘制残差自相关的检验图像。
+
+    参数
+    ----
+    residual: Any
+        残差序列。
+    
+    返回
+    ----
+    None
+
+    副作用
+    ----
+    修改当前 matplotlib figure，不调用 ``show()``。
+    """
+    plt.scatter(residual[:-1],residual[1:])
+    plt.xlabel("RESIDUAL(-1)")
+    plt.ylabel("RESIDUAL")
+    plt.axhline(c="black")
+    plt.axvline(c="black")
+
+def dw_value(reg_res: Any, is_gls: bool = False) -> float:
+    """获取回归的 durbin-watson 值。
+
+    参数
+    ----
+    reg_res : Any
+        回归结果。
+    is_gls : bool
+        是否为广义线性回归。
+    
+    返回
+    ----
+    NDArray[float64] : 模型的 dw 值。
+
+    副作用
+    ----
+    无。
+    """
+    if(is_gls):
+        resids = reg_res.wresid
+    else:
+        resids = reg_res.resid
+    return st.durbin_watson(resids)
